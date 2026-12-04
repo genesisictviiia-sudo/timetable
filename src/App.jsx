@@ -174,7 +174,7 @@ function PrintGuard({ userType }) {
   return null;
 }
 
-function SyncStatusBanner() {
+function SyncStatusBanner({ onRetry }) {
   const [error, setError] = useState(() => getSyncError());
   const [retrying, setRetrying] = useState(false);
 
@@ -182,10 +182,11 @@ function SyncStatusBanner() {
 
   if (!error) return null;
 
-  const retry = () => {
+  const retry = async () => {
     setRetrying(true);
     flushPendingSyncs();
-    setTimeout(() => setRetrying(false), 1500);
+    await onRetry();
+    setRetrying(false);
   };
 
   return (
@@ -212,22 +213,29 @@ function App() {
   // login) so changes made on another system show up here after a refresh.
   const [hydrated, setHydrated] = useState(() => !getCurrentUser());
 
+  const syncFromServer = useCallback(async () => {
+    if (!getCurrentUser()?.email) return;
+    const [, session] = await Promise.all([hydrateFromApi(), refreshSession()]);
+    if (session) setUser(session);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     if (getCurrentUser()?.email) {
-      Promise.all([
-        hydrateFromApi(),
-        refreshSession().then((session) => {
-          if (!cancelled && session) setUser(session);
-        }),
-      ]).finally(() => {
+      syncFromServer().finally(() => {
         if (!cancelled) setHydrated(true);
       });
     }
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [syncFromServer]);
+
+  const retrySyncFromServer = useCallback(async () => {
+    setHydrated(false);
+    await syncFromServer();
+    setHydrated(true);
+  }, [syncFromServer]);
 
   if (!user) {
     const params = new URLSearchParams(window.location.search);
@@ -289,7 +297,7 @@ function App() {
   return (
     <div className={`app${isPaid ? "" : " app--free"}`}>
       <PrintGuard userType={userType} />
-      <SyncStatusBanner />
+      <SyncStatusBanner onRetry={retrySyncFromServer} />
 
       <header className="top-bar">
         <div className="top-bar-brand">
