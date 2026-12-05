@@ -1,8 +1,17 @@
-import * as XLSX from "xlsx";
+import * as XLSX from "xlsx-js-style";
 import { getCellCard } from "./timetableValidation";
-import { getTeacherLessonAt, listTeachersForView } from "./teacherTimetableView";
+import { getTeacherCardAt, getTeacherLessonAt, listTeachersForView } from "./teacherTimetableView";
 import { buildDayRows, loadInstitutionName, loadSchoolPeriodColumns } from "./printTimetable";
 import { getSubjectOrder } from "./timetableSnapshot";
+
+const HEADING_STYLE = { font: { bold: true, italic: true } };
+
+function applyHeadingStyle(ws, headingRows) {
+  for (const r of headingRows) {
+    const ref = XLSX.utils.encode_cell({ r, c: 0 });
+    if (ws[ref]) ws[ref].s = HEADING_STYLE;
+  }
+}
 
 function lessonPeriodColumns(timetable) {
   return loadSchoolPeriodColumns(timetable).filter((col) => !col.isBreak);
@@ -26,28 +35,25 @@ function buildWorkloadSheet(timetable) {
 }
 
 /**
- * Builds a sheet grouped by section: a merged heading row carrying the
- * item's name, a column header row, then that item's lesson rows, then a
- * blank separator row before the next item.
+ * Builds a sheet grouped by section: a merged, bold-italic heading row
+ * carrying the item's name, a column header row, then that item's data
+ * rows (as returned by buildDataRows), then a blank separator row.
  */
-function buildGroupedLessonSheet(timetable, header, items, buildLessonRow) {
-  const periods = lessonPeriodColumns(timetable);
-  const days = buildDayRows(timetable);
-
+function buildGroupedSummarySheet(header, items, buildDataRows) {
   const rows = [];
   const merges = [];
+  const headingRows = [];
   for (const item of items) {
+    headingRows.push(rows.length);
     merges.push({ s: { r: rows.length, c: 0 }, e: { r: rows.length, c: header.length - 1 } });
     rows.push([item.label]);
     rows.push(header);
-    for (const { day, label: dayLabel } of days) {
-      for (const col of periods) {
-        rows.push(buildLessonRow(item.key, day, dayLabel, col));
-      }
+    for (const dataRow of buildDataRows(item.key)) {
+      rows.push(dataRow);
     }
     rows.push([]);
   }
-  return { rows, merges };
+  return { rows, merges, headingRows };
 }
 
 function sortBySubjectOrder(subjects, subjectOrder) {
@@ -67,15 +73,13 @@ function buildClassLessonsSheet(timetable) {
   const days = buildDayRows(timetable);
   const classes = Array.isArray(timetable.classes) ? timetable.classes : [];
   const subjectOrder = getSubjectOrder(timetable);
-  const header = ["Subject", "Teacher(s)", "Lessons/Week"];
+  const items = classes.map((c) => ({ key: c.id, label: c.title || c.label || "Class" }));
 
-  const rows = [];
-  const merges = [];
-  for (const cls of classes) {
+  return buildGroupedSummarySheet(["Subject", "Teacher(s)", "Lessons/Week"], items, (classId) => {
     const bySubject = new Map();
     for (const { day } of days) {
       for (const col of periods) {
-        const card = getCellCard(timetable, cls.id, day, col.lessonPeriod);
+        const card = getCellCard(timetable, classId, day, col.lessonPeriod);
         if (!card?.subject) continue;
         if (!bySubject.has(card.subject)) bySubject.set(card.subject, { teachers: new Set(), count: 0 });
         const entry = bySubject.get(card.subject);
@@ -83,37 +87,43 @@ function buildClassLessonsSheet(timetable) {
         (card.teachers || []).forEach((t) => entry.teachers.add(t));
       }
     }
-
-    merges.push({ s: { r: rows.length, c: 0 }, e: { r: rows.length, c: header.length - 1 } });
-    rows.push([cls.title || cls.label || "Class"]);
-    rows.push(header);
-    for (const subject of sortBySubjectOrder([...bySubject.keys()], subjectOrder)) {
+    return sortBySubjectOrder([...bySubject.keys()], subjectOrder).map((subject) => {
       const entry = bySubject.get(subject);
-      rows.push([subject, [...entry.teachers].join(", "), entry.count]);
-    }
-    rows.push([]);
-  }
-  return { rows, merges };
+      return [subject, [...entry.teachers].join(", "), entry.count];
+    });
+  });
 }
 
+/** Per teacher: one row per class taught, lessons/week for that class, then a Total row — not a day-by-day grid. */
 function buildTeacherLessonsSheet(timetable) {
+  const periods = lessonPeriodColumns(timetable);
+  const days = buildDayRows(timetable);
+  const classes = Array.isArray(timetable.classes) ? timetable.classes : [];
+  const classLabelById = new Map(classes.map((c) => [c.id, c.title || c.label || "Class"]));
   const items = listTeachersForView(timetable).map((name) => ({ key: name, label: name }));
-  return buildGroupedLessonSheet(
-    timetable,
-    ["Day", "Period", "Time", "Class", "Subject"],
-    items,
-    (teacher, day, dayLabel, col) => {
-      const lesson = getTeacherLessonAt(timetable, teacher, day, col.lessonPeriod);
-      return [dayLabel, col.label, col.timeLabel || "", lesson?.classLabel || "", lesson?.subject || "Free"];
+
+  return buildGroupedSummarySheet(["Class", "Lessons/Week"], items, (teacher) => {
+    const byClass = new Map();
+    for (const { day } of days) {
+      for (const col of periods) {
+        const entry = getTeacherCardAt(timetable, teacher, day, col.lessonPeriod);
+        if (!entry) continue;
+        byClass.set(entry.classId, (byClass.get(entry.classId) || 0) + 1);
+      }
     }
-  );
+    const classRows = classes
+      .filter((c) => byClass.has(c.id))
+      .map((c) => [classLabelById.get(c.id), byClass.get(c.id)]);
+    const total = [...byClass.values()].reduce((a, b) => a + b, 0);
+    return [...classRows, ["Total", total]];
+  });
 }
 
 /**
  * Cross-tab of lesson counts: rows = the given items, columns = subjects
  * (canonical order first, then any subject not in that order), values =
- * periods/week. A stand-in for a live Excel PivotTable, which the xlsx
- * library used here cannot write.
+ * periods/week. A stand-in for a live, interactive Excel PivotTable —
+ * no JS library can author one of those, only pre-computed grids like this.
  */
 function buildSubjectPivot(timetable, rowHeader, items, getSubjectAt) {
   const periods = lessonPeriodColumns(timetable);
@@ -173,11 +183,13 @@ export function exportTimetableWorkbook(timetable) {
   const classLessons = buildClassLessonsSheet(timetable);
   const wsClassLessons = XLSX.utils.aoa_to_sheet(classLessons.rows);
   wsClassLessons["!merges"] = classLessons.merges;
+  applyHeadingStyle(wsClassLessons, classLessons.headingRows);
   XLSX.utils.book_append_sheet(wb, wsClassLessons, "Class Lessons");
 
   const teacherLessons = buildTeacherLessonsSheet(timetable);
   const wsTeacherLessons = XLSX.utils.aoa_to_sheet(teacherLessons.rows);
   wsTeacherLessons["!merges"] = teacherLessons.merges;
+  applyHeadingStyle(wsTeacherLessons, teacherLessons.headingRows);
   XLSX.utils.book_append_sheet(wb, wsTeacherLessons, "Teacher Lessons");
 
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildTeacherSubjectPivot(timetable)), "Teacher x Subject");
