@@ -1257,11 +1257,12 @@
     }
   });
 
-  // Contact Us modal + EmailJS submission
+  // Contact Us modal + EmailJS submission (uses the product-enquiry
+  // template, not the OTP/passcode one — this is a sales lead, not a code).
   const CONTACT_TO_EMAIL = 'claire.digisol@gmail.com';
-  const EMAILJS_SERVICE_ID = 'service_4eud9lv';
-  const EMAILJS_TEMPLATE_ID = 'template_ozu1kty';
-  const EMAILJS_PUBLIC_KEY = '0q-pGV8dW2hOUrRsf';
+  const EMAILJS_SERVICE_ID = 'service_6669u66';
+  const EMAILJS_TEMPLATE_ID = 'template_12tsqmx';
+  const EMAILJS_PUBLIC_KEY = 'Yhiq2kBIhcIc3eq0l';
 
   const contactOverlay = document.getElementById('contactModalOverlay');
   const contactForm = document.getElementById('contactForm');
@@ -1309,8 +1310,9 @@
           user_id: EMAILJS_PUBLIC_KEY,
           template_params: {
             email: CONTACT_TO_EMAIL,
-            passcode: `Name: ${name} | Organisation: ${organisation} | Contact Number: ${phone}`,
-            time: 'Website Contact Form',
+            name: `${name} (${organisation})`,
+            user_email: '',
+            mobile: phone,
           },
         }),
       });
