@@ -95,11 +95,9 @@ function buildClassLessonsSheet(timetable) {
 }
 
 /**
- * One row per teacher, one column per class slot (teachers take different
- * numbers of classes, so columns are positional — "Class 1", "Class 2", …
- * up to the most any teacher takes — not tied to a specific class). Each
- * cell holds "ClassName (lessons/week)"; a Total Lessons/Week column ends
- * the row. The teacher-name cell is bold/italic.
+ * Three columns: Teacher, Classes (all classes taught, comma-separated as
+ * "ClassName (lessons/week)" in one cell), Total Lessons. The teacher-name
+ * cell is bold/italic.
  */
 function buildTeacherLessonsSheet(timetable) {
   const periods = lessonPeriodColumns(timetable);
@@ -108,7 +106,9 @@ function buildTeacherLessonsSheet(timetable) {
   const classLabelById = new Map(classes.map((c) => [c.id, c.title || c.label || "Class"]));
   const teachers = listTeachersForView(timetable);
 
-  const perTeacher = teachers.map((teacher) => {
+  const rows = [["Teacher", "Classes", "Total Lessons"]];
+  const headingRows = [];
+  for (const teacher of teachers) {
     const byClass = new Map();
     for (const { day } of days) {
       for (const col of periods) {
@@ -117,26 +117,14 @@ function buildTeacherLessonsSheet(timetable) {
         byClass.set(entry.classId, (byClass.get(entry.classId) || 0) + 1);
       }
     }
-    const cells = classes
+    const classesList = classes
       .filter((c) => byClass.has(c.id))
-      .map((c) => `${classLabelById.get(c.id)} (${byClass.get(c.id)})`);
+      .map((c) => `${classLabelById.get(c.id)} (${byClass.get(c.id)})`)
+      .join(", ");
     const total = [...byClass.values()].reduce((a, b) => a + b, 0);
-    return { teacher, cells, total };
-  });
 
-  const maxClasses = Math.max(0, ...perTeacher.map((p) => p.cells.length));
-  const header = [
-    "Teacher",
-    ...Array.from({ length: maxClasses }, (_, i) => `Class ${i + 1}`),
-    "Total Lessons/Week",
-  ];
-
-  const rows = [header];
-  const headingRows = [];
-  for (const { teacher, cells, total } of perTeacher) {
     headingRows.push(rows.length);
-    const padded = [...cells, ...Array(maxClasses - cells.length).fill("")];
-    rows.push([teacher, ...padded, total]);
+    rows.push([teacher, classesList, total]);
   }
   return { rows, headingRows };
 }
