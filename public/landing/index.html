@@ -222,6 +222,38 @@
     }
     .btn-outline-white:hover { background: rgba(255,255,255,.1); border-color: #fff; }
     .btn-lg { padding: .9rem 2.25rem; font-size: 1.05rem; }
+    .btn:disabled { opacity: .6; cursor: not-allowed; transform: none !important; }
+
+    /* ── Contact modal ── */
+    .contact-modal-overlay {
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(15,23,42,.6); backdrop-filter: blur(2px);
+      align-items: center; justify-content: center; padding: 1.5rem;
+    }
+    .contact-modal-overlay.open { display: flex; }
+    .contact-modal {
+      background: #fff; border-radius: var(--radius-lg); box-shadow: var(--shadow-xl);
+      width: min(440px, 100%); padding: 2rem; position: relative;
+    }
+    .contact-modal__close {
+      position: absolute; top: 1rem; right: 1rem; width: 32px; height: 32px;
+      border: none; background: var(--slate-100); color: var(--slate-600);
+      border-radius: 999px; cursor: pointer; font-size: 1.1rem; line-height: 1;
+    }
+    .contact-modal__close:hover { background: var(--slate-200); }
+    .contact-modal h3 { font-size: 1.4rem; font-weight: 800; color: var(--slate-900); margin-bottom: .4rem; }
+    .contact-modal__sub { color: var(--slate-500); font-size: .9rem; margin-bottom: 1.5rem; }
+    .contact-field { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
+    .contact-field label { font-size: .85rem; font-weight: 600; color: var(--slate-700); }
+    .contact-field input {
+      border: 1px solid var(--slate-200); border-radius: var(--radius);
+      padding: .65rem .9rem; font-size: .95rem; font-family: inherit;
+    }
+    .contact-field input:focus { outline: none; border-color: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-50); }
+    .contact-modal__submit { width: 100%; justify-content: center; margin-top: .5rem; }
+    .contact-modal__status { font-size: .88rem; margin-top: .9rem; text-align: center; }
+    .contact-modal__status--error { color: var(--rose-500); }
+    .contact-modal__status--success { color: var(--green-500); font-weight: 600; }
 
     /* â”€â”€ Navbar â”€â”€ */
     .navbar {
@@ -1066,9 +1098,9 @@
         Get Started Free
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
       </a>
-      <a href="mailto:admin.campusscheduler@gmail.com" class="btn btn-outline-white btn-lg" id="contact">
+      <button type="button" class="btn btn-outline-white btn-lg" id="contact">
         Contact Us
-      </a>
+      </button>
     </div>
     <p style="margin-top:1.5rem;font-size:.85rem;opacity:.6">No credit card required Â· Free forever plan Â· Setup in 5 minutes</p>
   </div>
@@ -1151,6 +1183,30 @@
   </div>
 </footer>
 
+<div class="contact-modal-overlay" id="contactModalOverlay" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle">
+  <div class="contact-modal">
+    <button type="button" class="contact-modal__close" id="contactModalClose" aria-label="Close">&times;</button>
+    <h3 id="contactModalTitle">Contact Us</h3>
+    <p class="contact-modal__sub">Tell us a bit about you and we'll get back to you shortly.</p>
+    <form id="contactForm" novalidate>
+      <div class="contact-field">
+        <label for="contactName">Name</label>
+        <input type="text" id="contactName" name="name" autocomplete="name" required />
+      </div>
+      <div class="contact-field">
+        <label for="contactOrg">Organisation Name</label>
+        <input type="text" id="contactOrg" name="organisation" autocomplete="organization" required />
+      </div>
+      <div class="contact-field">
+        <label for="contactPhone">Contact Number</label>
+        <input type="tel" id="contactPhone" name="phone" autocomplete="tel" required />
+      </div>
+      <button type="submit" class="btn btn-primary contact-modal__submit" id="contactSubmitBtn">Submit</button>
+      <p class="contact-modal__status" id="contactStatus" role="status"></p>
+    </form>
+  </div>
+</div>
+
 
 <!-- â•â•â•â•â•â•â•â•â•â• SCRIPTS â•â•â•â•â•â•â•â•â•â• -->
 <script>
@@ -1198,6 +1254,77 @@
       links.style.cssText = 'display:flex;flex-direction:column;position:absolute;top:68px;left:0;right:0;background:#fff;padding:1.5rem;gap:1.25rem;border-bottom:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(0,0,0,.1);z-index:99';
     } else {
       links.style.cssText = '';
+    }
+  });
+
+  // Contact Us modal + EmailJS submission
+  const CONTACT_TO_EMAIL = 'claire.digisol@gmail.com';
+  const EMAILJS_SERVICE_ID = 'service_4eud9lv';
+  const EMAILJS_TEMPLATE_ID = 'template_ozu1kty';
+  const EMAILJS_PUBLIC_KEY = '0q-pGV8dW2hOUrRsf';
+
+  const contactOverlay = document.getElementById('contactModalOverlay');
+  const contactForm = document.getElementById('contactForm');
+  const contactStatus = document.getElementById('contactStatus');
+  const contactSubmitBtn = document.getElementById('contactSubmitBtn');
+
+  function openContactModal() {
+    contactOverlay.classList.add('open');
+    contactStatus.textContent = '';
+    contactStatus.className = 'contact-modal__status';
+  }
+  function closeContactModal() {
+    contactOverlay.classList.remove('open');
+  }
+
+  document.getElementById('contact').addEventListener('click', openContactModal);
+  document.getElementById('contactModalClose').addEventListener('click', closeContactModal);
+  contactOverlay.addEventListener('click', (e) => {
+    if (e.target === contactOverlay) closeContactModal();
+  });
+
+  contactForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('contactName').value.trim();
+    const organisation = document.getElementById('contactOrg').value.trim();
+    const phone = document.getElementById('contactPhone').value.trim();
+    if (!name || !organisation || !phone) {
+      contactStatus.textContent = 'Please fill in all fields.';
+      contactStatus.className = 'contact-modal__status contact-modal__status--error';
+      return;
+    }
+
+    contactSubmitBtn.disabled = true;
+    contactSubmitBtn.textContent = 'Sending…';
+    contactStatus.textContent = '';
+    contactStatus.className = 'contact-modal__status';
+
+    try {
+      const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_id: EMAILJS_SERVICE_ID,
+          template_id: EMAILJS_TEMPLATE_ID,
+          user_id: EMAILJS_PUBLIC_KEY,
+          template_params: {
+            email: CONTACT_TO_EMAIL,
+            passcode: `Name: ${name} | Organisation: ${organisation} | Contact Number: ${phone}`,
+            time: 'Website Contact Form',
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+
+      contactForm.reset();
+      contactStatus.textContent = 'Thanks! We’ve received your details and will be in touch soon.';
+      contactStatus.className = 'contact-modal__status contact-modal__status--success';
+    } catch (err) {
+      contactStatus.textContent = 'Could not send right now — email us directly at admin.campusscheduler@gmail.com.';
+      contactStatus.className = 'contact-modal__status contact-modal__status--error';
+    } finally {
+      contactSubmitBtn.disabled = false;
+      contactSubmitBtn.textContent = 'Submit';
     }
   });
 </script>
