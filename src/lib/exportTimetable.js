@@ -50,18 +50,50 @@ function buildGroupedLessonSheet(timetable, header, items, buildLessonRow) {
   return { rows, merges };
 }
 
+function sortBySubjectOrder(subjects, subjectOrder) {
+  return [...subjects].sort((a, b) => {
+    const ia = subjectOrder.indexOf(a);
+    const ib = subjectOrder.indexOf(b);
+    if (ia === -1 && ib === -1) return a.localeCompare(b);
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+}
+
+/** Per class: one row per subject it has, with the teacher(s) and lessons/week — not a day-by-day grid. */
 function buildClassLessonsSheet(timetable) {
+  const periods = lessonPeriodColumns(timetable);
+  const days = buildDayRows(timetable);
   const classes = Array.isArray(timetable.classes) ? timetable.classes : [];
-  const items = classes.map((c) => ({ key: c.id, label: c.title || c.label || "Class" }));
-  return buildGroupedLessonSheet(
-    timetable,
-    ["Day", "Period", "Time", "Subject", "Teacher(s)"],
-    items,
-    (classId, day, dayLabel, col) => {
-      const card = getCellCard(timetable, classId, day, col.lessonPeriod);
-      return [dayLabel, col.label, col.timeLabel || "", card?.subject || "Free", card?.teachers?.join(", ") || ""];
+  const subjectOrder = getSubjectOrder(timetable);
+  const header = ["Subject", "Teacher(s)", "Lessons/Week"];
+
+  const rows = [];
+  const merges = [];
+  for (const cls of classes) {
+    const bySubject = new Map();
+    for (const { day } of days) {
+      for (const col of periods) {
+        const card = getCellCard(timetable, cls.id, day, col.lessonPeriod);
+        if (!card?.subject) continue;
+        if (!bySubject.has(card.subject)) bySubject.set(card.subject, { teachers: new Set(), count: 0 });
+        const entry = bySubject.get(card.subject);
+        entry.count += 1;
+        (card.teachers || []).forEach((t) => entry.teachers.add(t));
+      }
     }
-  );
+
+    merges.push({ s: { r: rows.length, c: 0 }, e: { r: rows.length, c: header.length - 1 } });
+    rows.push([cls.title || cls.label || "Class"]);
+    rows.push(header);
+    for (const subject of sortBySubjectOrder([...bySubject.keys()], subjectOrder)) {
+      const entry = bySubject.get(subject);
+      rows.push([subject, [...entry.teachers].join(", "), entry.count]);
+    }
+    rows.push([]);
+  }
+  return { rows, merges };
 }
 
 function buildTeacherLessonsSheet(timetable) {
