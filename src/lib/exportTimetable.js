@@ -25,53 +25,56 @@ function buildWorkloadSheet(timetable) {
   return rows;
 }
 
-function buildClassLessonsSheet(timetable) {
+/**
+ * Builds a sheet grouped by section: a merged heading row carrying the
+ * item's name, a column header row, then that item's lesson rows, then a
+ * blank separator row before the next item.
+ */
+function buildGroupedLessonSheet(timetable, header, items, buildLessonRow) {
   const periods = lessonPeriodColumns(timetable);
   const days = buildDayRows(timetable);
-  const classes = Array.isArray(timetable.classes) ? timetable.classes : [];
 
-  const rows = [["Class", "Day", "Period", "Time", "Subject", "Teacher(s)"]];
-  for (const cls of classes) {
-    const label = cls.title || cls.label || "Class";
+  const rows = [];
+  const merges = [];
+  for (const item of items) {
+    merges.push({ s: { r: rows.length, c: 0 }, e: { r: rows.length, c: header.length - 1 } });
+    rows.push([item.label]);
+    rows.push(header);
     for (const { day, label: dayLabel } of days) {
       for (const col of periods) {
-        const card = getCellCard(timetable, cls.id, day, col.lessonPeriod);
-        rows.push([
-          label,
-          dayLabel,
-          col.label,
-          col.timeLabel || "",
-          card?.subject || "Free",
-          card?.teachers?.join(", ") || "",
-        ]);
+        rows.push(buildLessonRow(item.key, day, dayLabel, col));
       }
     }
+    rows.push([]);
   }
-  return rows;
+  return { rows, merges };
+}
+
+function buildClassLessonsSheet(timetable) {
+  const classes = Array.isArray(timetable.classes) ? timetable.classes : [];
+  const items = classes.map((c) => ({ key: c.id, label: c.title || c.label || "Class" }));
+  return buildGroupedLessonSheet(
+    timetable,
+    ["Day", "Period", "Time", "Subject", "Teacher(s)"],
+    items,
+    (classId, day, dayLabel, col) => {
+      const card = getCellCard(timetable, classId, day, col.lessonPeriod);
+      return [dayLabel, col.label, col.timeLabel || "", card?.subject || "Free", card?.teachers?.join(", ") || ""];
+    }
+  );
 }
 
 function buildTeacherLessonsSheet(timetable) {
-  const periods = lessonPeriodColumns(timetable);
-  const days = buildDayRows(timetable);
-  const teachers = listTeachersForView(timetable);
-
-  const rows = [["Teacher", "Day", "Period", "Time", "Class", "Subject"]];
-  for (const teacher of teachers) {
-    for (const { day, label: dayLabel } of days) {
-      for (const col of periods) {
-        const lesson = getTeacherLessonAt(timetable, teacher, day, col.lessonPeriod);
-        rows.push([
-          teacher,
-          dayLabel,
-          col.label,
-          col.timeLabel || "",
-          lesson?.classLabel || "",
-          lesson?.subject || "Free",
-        ]);
-      }
+  const items = listTeachersForView(timetable).map((name) => ({ key: name, label: name }));
+  return buildGroupedLessonSheet(
+    timetable,
+    ["Day", "Period", "Time", "Class", "Subject"],
+    items,
+    (teacher, day, dayLabel, col) => {
+      const lesson = getTeacherLessonAt(timetable, teacher, day, col.lessonPeriod);
+      return [dayLabel, col.label, col.timeLabel || "", lesson?.classLabel || "", lesson?.subject || "Free"];
     }
-  }
-  return rows;
+  );
 }
 
 /**
@@ -134,8 +137,17 @@ export function exportTimetableWorkbook(timetable) {
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildWorkloadSheet(timetable)), "Teacher Workload");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildClassLessonsSheet(timetable)), "Class Lessons");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildTeacherLessonsSheet(timetable)), "Teacher Lessons");
+
+  const classLessons = buildClassLessonsSheet(timetable);
+  const wsClassLessons = XLSX.utils.aoa_to_sheet(classLessons.rows);
+  wsClassLessons["!merges"] = classLessons.merges;
+  XLSX.utils.book_append_sheet(wb, wsClassLessons, "Class Lessons");
+
+  const teacherLessons = buildTeacherLessonsSheet(timetable);
+  const wsTeacherLessons = XLSX.utils.aoa_to_sheet(teacherLessons.rows);
+  wsTeacherLessons["!merges"] = teacherLessons.merges;
+  XLSX.utils.book_append_sheet(wb, wsTeacherLessons, "Teacher Lessons");
+
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildTeacherSubjectPivot(timetable)), "Teacher x Subject");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildClassSubjectPivot(timetable)), "Class x Subject");
 
