@@ -87,10 +87,12 @@ function buildClassLessonsSheet(timetable) {
         (card.teachers || []).forEach((t) => entry.teachers.add(t));
       }
     }
-    return sortBySubjectOrder([...bySubject.keys()], subjectOrder).map((subject) => {
+    const subjectRows = sortBySubjectOrder([...bySubject.keys()], subjectOrder).map((subject) => {
       const entry = bySubject.get(subject);
       return [subject, [...entry.teachers].join(", "), entry.count];
     });
+    const total = [...bySubject.values()].reduce((sum, entry) => sum + entry.count, 0);
+    return [...subjectRows, ["Total", "", total]];
   });
 }
 
