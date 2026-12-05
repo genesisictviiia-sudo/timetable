@@ -94,15 +94,21 @@ function buildClassLessonsSheet(timetable) {
   });
 }
 
-/** Per teacher: one row per class taught, lessons/week for that class, then a Total row — not a day-by-day grid. */
+/**
+ * One row per teacher, one column per class slot (teachers take different
+ * numbers of classes, so columns are positional — "Class 1", "Class 2", …
+ * up to the most any teacher takes — not tied to a specific class). Each
+ * cell holds "ClassName (lessons/week)"; a Total Lessons/Week column ends
+ * the row. The teacher-name cell is bold/italic.
+ */
 function buildTeacherLessonsSheet(timetable) {
   const periods = lessonPeriodColumns(timetable);
   const days = buildDayRows(timetable);
   const classes = Array.isArray(timetable.classes) ? timetable.classes : [];
   const classLabelById = new Map(classes.map((c) => [c.id, c.title || c.label || "Class"]));
-  const items = listTeachersForView(timetable).map((name) => ({ key: name, label: name }));
+  const teachers = listTeachersForView(timetable);
 
-  return buildGroupedSummarySheet(["Class", "Lessons/Week"], items, (teacher) => {
+  const perTeacher = teachers.map((teacher) => {
     const byClass = new Map();
     for (const { day } of days) {
       for (const col of periods) {
@@ -111,12 +117,28 @@ function buildTeacherLessonsSheet(timetable) {
         byClass.set(entry.classId, (byClass.get(entry.classId) || 0) + 1);
       }
     }
-    const classRows = classes
+    const cells = classes
       .filter((c) => byClass.has(c.id))
-      .map((c) => [classLabelById.get(c.id), byClass.get(c.id)]);
+      .map((c) => `${classLabelById.get(c.id)} (${byClass.get(c.id)})`);
     const total = [...byClass.values()].reduce((a, b) => a + b, 0);
-    return [...classRows, ["Total", total]];
+    return { teacher, cells, total };
   });
+
+  const maxClasses = Math.max(0, ...perTeacher.map((p) => p.cells.length));
+  const header = [
+    "Teacher",
+    ...Array.from({ length: maxClasses }, (_, i) => `Class ${i + 1}`),
+    "Total Lessons/Week",
+  ];
+
+  const rows = [header];
+  const headingRows = [];
+  for (const { teacher, cells, total } of perTeacher) {
+    headingRows.push(rows.length);
+    const padded = [...cells, ...Array(maxClasses - cells.length).fill("")];
+    rows.push([teacher, ...padded, total]);
+  }
+  return { rows, headingRows };
 }
 
 /**
@@ -188,7 +210,6 @@ export function exportTimetableWorkbook(timetable) {
 
   const teacherLessons = buildTeacherLessonsSheet(timetable);
   const wsTeacherLessons = XLSX.utils.aoa_to_sheet(teacherLessons.rows);
-  wsTeacherLessons["!merges"] = teacherLessons.merges;
   applyHeadingStyle(wsTeacherLessons, teacherLessons.headingRows);
   XLSX.utils.book_append_sheet(wb, wsTeacherLessons, "Teacher Lessons");
 
