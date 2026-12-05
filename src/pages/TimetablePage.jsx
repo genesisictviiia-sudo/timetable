@@ -8,6 +8,7 @@ import TeacherTimetableGrid from "../components/TeacherTimetableGrid";
 import TimetableGrid from "../components/TimetableGrid";
 import { useGenerateTimetable } from "../hooks/useGenerateTimetable";
 import { buildPrintData } from "../lib/printTimetable";
+import { exportTimetableWorkbook } from "../lib/exportTimetable";
 import { countTeacherLessons, listTeachersForView } from "../lib/teacherTimetableView";
 import { getAllottedLessonsPerWeek, getSchoolPeriodsPerWeek, removeCardToTray, toggleCardFixed } from "../lib/timetableValidation";
 import {
@@ -396,6 +397,14 @@ export default function TimetablePage() {
                 title="Print or save as PDF"
               >
                 Print
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn--sm"
+                onClick={() => exportTimetableWorkbook(timetable)}
+                title="Export teacher workload and lesson details as an Excel file"
+              >
+                Export
               </button>
             </>
           )}

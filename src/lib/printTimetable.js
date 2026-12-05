@@ -70,7 +70,7 @@ function buildPeriodColumnsFromTimetable(timetable) {
   return out;
 }
 
-function buildDayRows(timetable) {
+export function buildDayRows(timetable) {
   const columns = timetable.columns || [];
   const dayLabels = timetable.dayLabels || timetable.dayNames || [];
   const out = [];
